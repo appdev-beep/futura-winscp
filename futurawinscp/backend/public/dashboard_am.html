@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>FUTURA - Assistant Manager Dashboard</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; background: #fafafa; }
+    h1 { color: #333; }
+    .header { display: flex; justify-content: space-between; align-items: center; }
+    .btn {
+      padding: 6px 12px;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .btn:hover { opacity: 0.9; }
+    .form-box { border: 1px solid #ddd; background: #fff; padding: 15px; margin: 15px 0; border-radius: 6px; }
+    .message { margin-top: 10px; font-size: 14px; }
+    .error { color: #b30000; }
+    .success { color: #007b00; }
+    .table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+    .table th, .table td { border: 1px solid #ccc; padding: 6px; text-align: left; }
+    .table th { background: #eee; }
+    .action-btn { margin-right: 5px; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <h1>Assistant Manager Dashboard</h1>
+    <div style="display:flex; align-items:center; gap:15px;">
+      <button class="btn" style="background:#007bff;" onclick="logout()">Logout</button>
+    </div>
+  </div>
+
+  <div class="form-box">
+    <h3>Pending Competency Levelings (CL)</h3>
+    <table class="table" id="clTable">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Employee</th>
+          <th>Department</th>
+          <th>Position</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="form-box">
+    <h3>Pending Individual Development Plans (IDP)</h3>
+    <table class="table" id="idpTable">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Employee</th>
+          <th>Department</th>
+          <th>Position</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div id="message" class="message"></div>
+
+  <script>
+    const baseUrl = "http://localhost:3000/api";
+    const token = localStorage.getItem("jwt");
+    const user = JSON.parse(localStorage.getItem("user") || "{}");
+
+    document.addEventListener("DOMContentLoaded", () => {
+      if (!token || !(user.role || "").toLowerCase().includes("assistant")) {
+        alert("Unauthorized access. Please log in as Assistant Manager.");
+        window.location.href = "login.html";
+      } else {
+        loadCLs();
+        loadIDPs();
+      }
+    });
+
+    function logout() {
+      localStorage.clear();
+      window.location.href = "login.html";
+    }
+
+    async function apiRequest(endpoint, method="GET", body=null) {
+      const msg = document.getElementById("message");
+      msg.textContent = "Loading...";
+      msg.className = "message";
+      try {
+        const res = await fetch(baseUrl + endpoint, {
+          method,
+          headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+          body: body ? JSON.stringify(body) : null
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          msg.textContent = data.error || "Request failed.";
+          msg.classList.add("error");
+          return null;
+        }
+        msg.textContent = "";
+        return data;
+      } catch(err) {
+        msg.textContent = "Network error: " + err.message;
+        msg.classList.add("error");
+      }
+    }
+
+    async function loadCLs() {
+      const data = await apiRequest("/cl", "GET");
+      const tbody = document.querySelector("#clTable tbody");
+      tbody.innerHTML = "";
+      if (!data || !data.length) {
+        tbody.innerHTML = "<tr><td colspan='6'>No pending CLs</td></tr>";
+        return;
+      }
+      data.forEach(cl => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${cl.id}</td>
+          <td>${cl.employee?.name || "N/A"}</td>
+          <td>${cl.employee?.userDepartment?.name || "N/A"}</td>
+          <td>${cl.employee?.userPosition?.title || "N/A"}</td>
+          <td>${cl.status}</td>
+          <td>
+            <button class="btn action-btn" style="background:#28a745;" onclick="approveCL(${cl.id})">✅ Approve</button>
+            <button class="btn action-btn" style="background:#dc3545;" onclick="returnCL(${cl.id})">❌ Reject</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function loadIDPs() {
+      const data = await apiRequest("/idp", "GET");
+      const tbody = document.querySelector("#idpTable tbody");
+      tbody.innerHTML = "";
+      if (!data || !data.length) {
+        tbody.innerHTML = "<tr><td colspan='6'>No pending IDPs</td></tr>";
+        return;
+      }
+      data.forEach(idp => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${idp.id}</td>
+          <td>${idp.employee?.name || "N/A"}</td>
+          <td>${idp.employee?.userDepartment?.name || "N/A"}</td>
+          <td>${idp.employee?.userPosition?.title || "N/A"}</td>
+          <td>${idp.status}</td>
+          <td>
+            <button class="btn action-btn" style="background:#28a745;" onclick="approveIDP(${idp.id})">✅ Approve</button>
+            <button class="btn action-btn" style="background:#dc3545;" onclick="returnIDP(${idp.id})">❌ Reject</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function approveCL(id) {
+      await apiRequest(`/cl/${id}/approve/am`, "POST");
+      loadCLs();
+    }
+
+    async function returnCL(id) {
+      const remarks = prompt("Enter remarks for returning this CL:");
+      if (remarks === null) return;
+      await apiRequest(`/cl/${id}/return/am`, "POST", { remarks });
+      loadCLs();
+    }
+
+    async function approveIDP(id) {
+      await apiRequest(`/idp/${id}/approve/am`, "POST");
+      loadIDPs();
+    }
+
+    async function returnIDP(id) {
+      const remarks = prompt("Enter remarks for returning this IDP:");
+      if (remarks === null) return;
+      await apiRequest(`/idp/${id}/return/am`, "POST", { remarks });
+      loadIDPs();
+    }
+  </script>
+
+</body>
+</html>

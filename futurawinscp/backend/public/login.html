@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>FUTURA Login</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      background-color: #f9fafb;
+      margin: 0;
+    }
+    .box {
+      background: white;
+      border: 1px solid #ddd;
+      padding: 30px 25px;
+      border-radius: 8px;
+      width: 320px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+    }
+    h1 {
+      text-align: center;
+      margin-bottom: 20px;
+      font-size: 22px;
+      color: #333;
+    }
+    label {
+      display: block;
+      margin-top: 10px;
+      font-weight: bold;
+      font-size: 14px;
+    }
+    input {
+      width: 100%;
+      padding: 8px;
+      margin-top: 5px;
+      border-radius: 4px;
+      border: 1px solid #ccc;
+      font-size: 14px;
+    }
+    .password-toggle {
+      position: relative;
+    }
+    .password-toggle button {
+      position: absolute;
+      right: 5px;
+      top: 6px;
+      background: none;
+      border: none;
+      color: #007bff;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    button.submit {
+      width: 100%;
+      margin-top: 15px;
+      padding: 10px;
+      font-size: 15px;
+      border: none;
+      border-radius: 4px;
+      background-color: #007bff;
+      color: white;
+      cursor: pointer;
+    }
+    button.submit:hover { background-color: #0056b3; }
+    .message {
+      margin-top: 12px;
+      font-size: 14px;
+      color: #333;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .message.error { color: #c00; }
+    .message.success { color: #007b00; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>FUTURA Login</h1>
+
+    <label>Email</label>
+    <input id="email" type="email" placeholder="Enter email" />
+
+    <label>Password</label>
+    <div class="password-toggle">
+      <input id="password" type="password" placeholder="Enter password" />
+      <button type="button" onclick="togglePassword(event)">Show</button>
+    </div>
+
+    <button class="submit" onclick="login()">Login</button>
+    <div id="message" class="message">Please log in to continue.</div>
+  </div>
+
+  <script>
+    const baseUrl = "http://localhost:3000/api";
+
+    // Redirect if already logged in (support 'token' or legacy 'jwt')
+    const existingToken = localStorage.getItem("token") || localStorage.getItem("jwt");
+    if (existingToken) {
+      try {
+        const user = JSON.parse(localStorage.getItem("user"));
+        if (user && user.role) redirectByRole(user.role);
+      } catch (_) {}
+    }
+
+    function togglePassword(e) {
+      const input = document.getElementById("password");
+      const btn = e.target;
+      if (input.type === "password") {
+        input.type = "text";
+        btn.textContent = "Hide";
+      } else {
+        input.type = "password";
+        btn.textContent = "Show";
+      }
+    }
+
+    async function login() {
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      const msg = document.getElementById("message");
+
+      msg.textContent = "";
+      msg.className = "message";
+
+      if (!email || !password) {
+        msg.textContent = "Please enter both email and password.";
+        msg.classList.add("error");
+        return;
+      }
+
+      msg.textContent = "Authenticating...";
+
+      try {
+        const res = await fetch(`${baseUrl}/auth/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password })
+        });
+
+        const text = await res.text();
+        let data = {};
+        try {
+          data = JSON.parse(text);
+        } catch {
+          throw new Error(`Unexpected response: ${text.slice(0, 50)}...`);
+        }
+
+        if (!res.ok) {
+          msg.textContent = data.error || "Invalid credentials.";
+          msg.classList.add("error");
+          return;
+        }
+
+  // Store token under both keys to remain compatible with older pages
+  localStorage.setItem("jwt", data.token);
+  localStorage.setItem("token", data.token);
+  localStorage.setItem("user", JSON.stringify(data.user));
+
+        msg.textContent = "Login successful. Redirecting...";
+        msg.classList.add("success");
+  // Always normalize AM to Assistant Manager for dashboard and localStorage
+  let role = data.user.role;
+  if (role === "AM") role = "Assistant Manager";
+  data.user.role = role;
+  localStorage.setItem("user", JSON.stringify(data.user));
+  setTimeout(() => redirectByRole(role), 800);
+      } catch (err) {
+        msg.textContent = "Network error: " + err.message;
+        msg.classList.add("error");
+      }
+    }
+
+    function redirectByRole(role) {
+      // Normalize role for dashboard redirects
+      const roleMap = {
+        "AM": "Assistant Manager",
+        "Assistant Manager": "Assistant Manager",
+        "Employee": "Employee",
+        "Supervisor": "Supervisor",
+        "Manager": "Manager",
+        "HR": "HR",
+        "Admin": "Admin"
+      };
+      const normalized = roleMap[role] || role;
+      switch (normalized) {
+        case "Employee": window.location.href = "dashboard_employee.html"; break;
+        case "Supervisor": window.location.href = "dashboard_supervisor.html"; break;
+        case "Assistant Manager": window.location.href = "dashboard_am.html"; break;
+        case "Manager": window.location.href = "dashboard_manager.html"; break;
+        case "HR": window.location.href = "dashboard_hr.html"; break;
+        case "Admin": window.location.href = "dashboard_admin.html"; break;
+        default: alert("Unknown role: " + role);
+      }
+    }
+  </script>
+</body>
+</html>

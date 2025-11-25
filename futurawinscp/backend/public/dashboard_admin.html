@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>FUTURA Admin Dashboard</title>
+  <link
+    href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css"
+    rel="stylesheet"
+  />
+  <style>
+    body { background: #f8f9fa; }
+    .navbar { border-radius: 8px; margin-bottom: 20px; }
+    .card { border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
+    .table-container { max-height: 400px; overflow-y: auto; }
+  </style>
+</head>
+<body class="p-4">
+  <!-- Navbar -->
+  <nav class="navbar navbar-expand-lg navbar-dark bg-primary px-3">
+    <a class="navbar-brand fw-bold text-white">FUTURA Admin</a>
+    <div class="ms-auto text-white d-flex align-items-center">
+      <span id="adminInfo" class="me-3"></span>
+      <button class="btn btn-light btn-sm" id="logoutBtn">Logout</button>
+    </div>
+  </nav>
+
+  <div class="container">
+    <!-- CREATE USER FORM -->
+    <div class="card mb-4">
+      <div class="card-header bg-primary text-white">Create New User</div>
+      <div class="card-body">
+        <form id="createUserForm">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label">Employee ID</label>
+              <input type="text" id="employee_id" class="form-control" readonly />
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Name</label>
+              <input type="text" id="name" class="form-control" required />
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Email</label>
+              <input type="email" id="email" class="form-control" required />
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Password</label>
+              <input type="password" id="password" class="form-control" required />
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Role</label>
+              <select id="role" class="form-select" required>
+                <option value="">Select Role</option>
+                <option>Employee</option>
+                <option>Supervisor</option>
+                <option>Assistant Manager</option>
+                <option>Manager</option>
+                <option>HR</option>
+                <option>Admin</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Department</label>
+              <select id="department_id" class="form-select" required>
+                <option value="">Select Department</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Position</label>
+              <select id="position_id" class="form-select" required>
+                <option value="">Select Position</option>
+              </select>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-success mt-3">Create User</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- USERS TABLE -->
+    <div class="card">
+      <div class="card-header bg-secondary text-white d-flex justify-content-between align-items-center">
+        <span>Users List</span>
+        <button class="btn btn-light btn-sm" id="refreshBtn">Refresh</button>
+      </div>
+      <div class="card-body table-container">
+        <table class="table table-striped table-hover">
+          <thead class="table-dark">
+            <tr>
+              <th>ID</th>
+              <th>Employee ID</th>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Department</th>
+              <th>Position</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="usersTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+<script>
+const API_USERS = "http://localhost:3000/api/users";
+const API_DEPARTMENTS = "http://localhost:3000/api/department";
+const API_POSITIONS = "http://localhost:3000/api/positions";
+const token = localStorage.getItem("token");
+const user = JSON.parse(localStorage.getItem("user") || "{}");
+
+if (!token || user.role !== "Admin") {
+  alert("Unauthorized. Please log in as Admin.");
+  window.location.href = "login.html";
+}
+
+document.getElementById("adminInfo").textContent = `${user.name} (${user.role})`;
+
+document.getElementById("logoutBtn").addEventListener("click", () => {
+  localStorage.removeItem("token");
+  localStorage.removeItem("user");
+  window.location.href = "login.html";
+});
+
+let departmentsMap = {};
+let positionsMap = {};
+
+// Auto-generate Employee ID
+function genEmployeeId() {
+  document.getElementById("employee_id").value = `EMP${Date.now().toString().slice(-6)}`;
+}
+genEmployeeId();
+
+// ✅ Load departments
+async function loadDepartments() {
+  try {
+    const res = await fetch(API_DEPARTMENTS, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    const data = await res.json();
+    const select = document.getElementById("department_id");
+    select.innerHTML = '<option value="">Select Department</option>';
+
+    data.forEach(d => {
+      departmentsMap[d.id] = d.name;
+      select.insertAdjacentHTML("beforeend", `<option value="${d.id}">${d.name}</option>`);
+    });
+
+  } catch (err) {
+    console.error(err);
+    alert("Error loading departments.");
+  }
+}
+
+// ✅ Load ALL positions initially
+async function loadPositions() {
+  try {
+    const res = await fetch(API_POSITIONS, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    const data = await res.json();
+    positionsMap = {};
+
+    data.forEach(p => {
+      positionsMap[p.id] = p.title;
+    });
+
+  } catch (err) {
+    console.error("Error loading all positions:", err);
+  }
+}
+
+// ✅ Load positions filtered by department
+async function loadPositionsByDepartment(departmentId) {
+  const select = document.getElementById("position_id");
+  select.innerHTML = '<option value="">Select Position</option>';
+  if (!departmentId) return;
+
+  try {
+    const res = await fetch(`${API_POSITIONS}/by-department/${departmentId}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    const positions = await res.json();
+
+    positions.forEach(p => {
+      select.insertAdjacentHTML("beforeend", `<option value="${p.id}">${p.title}</option>`);
+    });
+
+  } catch (err) {
+    console.error("Error loading positions by department:", err);
+  }
+}
+
+document.getElementById("department_id").addEventListener("change", function () {
+  loadPositionsByDepartment(Number(this.value));
+});
+
+// ✅ Load Users Table
+async function loadUsers() {
+  try {
+    const res = await fetch(API_USERS, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    const data = await res.json();
+    const table = document.getElementById("usersTable");
+    table.innerHTML = "";
+
+    data.forEach(u => {
+      table.insertAdjacentHTML("beforeend", `
+        <tr>
+          <td>${u.id}</td>
+          <td>${u.employee_id}</td>
+          <td>${u.name}</td>
+          <td>${u.email}</td>
+          <td>${u.role}</td>
+          <td>${departmentsMap[u.department_id] || "N/A"}</td>
+          <td>${positionsMap[u.position_id] || "N/A"}</td>
+          <td><button class="btn btn-danger btn-sm" onclick="deleteUser(${u.id})">Delete</button></td>
+        </tr>
+      `);
+    });
+
+  } catch (err) {
+    console.error(err);
+    alert("Failed to load users.");
+  }
+}
+
+// ✅ Create user form submit handler
+// ✅ Create user form submit handler (FIXED POST URL)
+document.getElementById("createUserForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+
+  const newUser = {
+    employee_id: document.getElementById("employee_id").value,
+    name: document.getElementById("name").value,
+    email: document.getElementById("email").value,
+    password: document.getElementById("password").value,
+    role: document.getElementById("role").value,
+    department_id: Number(document.getElementById("department_id").value),
+    position_id: Number(document.getElementById("position_id").value)
+  };
+
+  try {
+   const res = await fetch(`${API_USERS}/create`, { 
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`,
+  },
+  body: JSON.stringify(newUser)
+});
+
+
+    if (!res.ok) {
+      const text = await res.text();
+      alert(`❌ Create failed: ${text}`);
+      return;
+    }
+
+    alert("✅ User Created Successfully!");
+    e.target.reset();
+    genEmployeeId();
+    loadUsers();
+
+  } catch (err) {
+    console.error("Create Error:", err);
+    alert("Failed to create user.");
+  }
+});
+
+
+// Refresh button
+document.getElementById("refreshBtn").addEventListener("click", loadUsers);
+
+// ✅ Initial Load
+(async () => {
+  await loadDepartments();
+  await loadPositions();
+  await loadUsers();
+})();
+</script>
+
+
+</body>
+</html>

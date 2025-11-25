@@ -1,0 +1,186 @@
+
+<body>
+
+<div class="sidebar">
+  <div class="logo">FUTURA</div>
+  <div class="nav-item active" onclick="showSection('cl')">📘 Competency Leveling</div>
+  <div class="nav-item" onclick="showSection('idp')">🧠 IDP</div>
+  <div class="nav-item" onclick="showSection('tracker')">📋 Tracker</div>
+</div>
+
+<div class="main">
+  <div class="topbar">
+    <h3 id="pageTitle">Competency Leveling</h3>
+    <button class="btn" onclick="logout()">Logout</button>
+  </div>
+
+  <div class="content">
+    <!-- CL SECTION -->
+    <div id="clSection">
+      <div class="section">
+        <div style="display:flex;justify-content:space-between;">
+          <h3>CL Records</h3>
+          <button class="btn-primary" onclick="toggleCLForm()">+ New</button>
+        </div>
+
+        <div id="clForm" class="hidden" style="margin-top:15px;">
+          <label>Employee</label>
+          <select id="clEmployeeId"></select>
+
+          <label>Competency</label>
+          <select id="clCompetencyId"></select>
+
+          <label>Weight</label>
+          <input type="number" id="clWeight">
+
+          <label>Current Level</label>
+          <input type="number" id="clCurrentLevel">
+
+          <label>Justification</label>
+          <textarea id="clJustification"></textarea>
+
+          <button class="btn-primary" style="margin-top:10px;" onclick="createCL()">Submit</button>
+        </div>
+
+        <table>
+          <thead><tr><th>Employee</th><th>Competency</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody id="clTableBody"><tr><td colspan="4">Loading...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const baseUrl = "http://localhost:3000/api";
+let token = localStorage.getItem("jwt");
+let user = JSON.parse(localStorage.getItem("user") || "{}");
+let supervisorDept = user.department_id;
+let employeesMap = {};
+
+// =======================
+// Section toggling
+// =======================
+function showSection(section) {
+  document.getElementById("clSection").classList.toggle("hidden", section !== "cl");
+  document.getElementById("pageTitle").textContent = section === "cl" ? "Competency Leveling" : section;
+}
+function toggleCLForm() {
+  document.getElementById("clForm").classList.toggle("hidden");
+}
+
+// =======================
+// Load Employees
+// =======================
+async function loadEmployees() {
+  const res = await fetch(`${baseUrl}/users`, { headers:{ Authorization:`Bearer ${token}` }});
+  const data = await res.json();
+  const filtered = data.filter(u=>u.role==="Employee" && u.department_id===supervisorDept);
+  employeesMap = filtered.reduce((acc,c)=>({...acc,[c.id]:c.name}),{});
+  const select = document.getElementById("clEmployeeId");
+  select.innerHTML = filtered.length ? filtered.map(e=>`<option value="${e.id}">${e.name}</option>`).join("") : `<option disabled>No employees found</option>`;
+}
+
+// =======================
+// Load Competencies
+// =======================
+async function loadCompetencies() {
+  const res = await fetch(`${baseUrl}/competency/department/${supervisorDept}`, { headers:{ Authorization:`Bearer ${token}` }});
+  const competencies = await res.json();
+  const select = document.getElementById("clCompetencyId");
+  select.innerHTML = competencies.length ? competencies.map(c=>`<option value="${c.id}">${c.name}</option>`).join("") : `<option disabled>No competencies found</option>`;
+}
+
+// =======================
+// Load CL Records
+// =======================
+async function loadCLs() {
+  const res = await fetch(`${baseUrl}/cl`, { headers:{ Authorization:`Bearer ${token}` }});
+  const cls = await res.json();
+  const tbody = document.getElementById("clTableBody");
+
+  if (!cls.length) {
+    tbody.innerHTML = `<tr><td colspan="4">No CL records found</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = cls.map(cl=>{
+    let deleteBtn = '', resubmitBtn = '';
+    if(user.role==="Supervisor") {
+      deleteBtn = `<button class="btn btn-danger btn-sm" onclick="deleteCL('${cl.id}')">Delete</button>`;
+      if(cl.status==="Supervisor_Revision") {
+        resubmitBtn = `<button class="btn btn-primary btn-sm" onclick="resubmitCL('${cl.id}')">Resubmit</button>`;
+      }
+    }
+    return `
+      <tr>
+        <td>${employeesMap[cl.employee_id] || "?"}</td>
+        <td>${cl.competency?.name || "?"}</td>
+        <td>${cl.status}</td>
+        <td>${deleteBtn} ${resubmitBtn}</td>
+      </tr>
+    `;
+  }).join("");
+}
+
+// =======================
+// Create new CL
+// =======================
+async function createCL() {
+  const data = {
+    employeeId: document.getElementById("clEmployeeId").value,
+    competencyId: document.getElementById("clCompetencyId").value,
+    weight: document.getElementById("clWeight").value,
+    current_level: Number(document.getElementById("clCurrentLevel").value),
+    justification: document.getElementById("clJustification").value
+  };
+  await fetch(`${baseUrl}/cl`, {
+    method:"POST",
+    headers:{ "Content-Type":"application/json", Authorization:`Bearer ${token}` },
+    body: JSON.stringify(data)
+  });
+  toggleCLForm();
+  loadCLs();
+}
+
+// =======================
+// Delete CL
+// =======================
+async function deleteCL(clId) {
+  if(!confirm("Are you sure you want to delete this CL record?")) return;
+  await fetch(`${baseUrl}/cl/${clId}`, {
+    method:"DELETE",
+    headers:{ Authorization:`Bearer ${token}` }
+  });
+  loadCLs();
+}
+
+// =======================
+// Resubmit CL
+// =======================
+async function resubmitCL(clId) {
+  if(!confirm("Are you sure you want to resubmit this CL?")) return;
+  await fetch(`${baseUrl}/cl/${clId}/resubmit`, {
+    method:"POST",
+    headers:{ Authorization:`Bearer ${token}` }
+  });
+  loadCLs();
+}
+
+// =======================
+// Logout
+// =======================
+function logout() { localStorage.clear(); location.href="login.html"; }
+
+// =======================
+// Initial load
+// =======================
+(async ()=>{
+  await loadEmployees();
+  await loadCompetencies();
+  await loadCLs();
+})();
+</script>
+</body>
+</html>
